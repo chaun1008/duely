@@ -67,6 +67,13 @@ jobs:
       - name: 安装前端依赖
         run: npm ci
 
+      # 静态自检：把「配置里少写一个字段」这类只有推到 CI 才暴露的问题提前拦掉。
+      # 之前的教训 —— 漏传 args 导致 Intel 包拿不到、中文应用名打不出 MSI、
+      # 附件名被抹成下划线开头，都是本地看不出来、白跑一轮十几分钟 CI 才发现。
+      # 放在构建之前，配置有问题就直接失败，不用等编译。
+      - name: 发布链路自检
+        run: npm run check:release
+
       # 构建 + 建 Release + 上传安装包。tauri build 会先跑 beforeBuildCommand（npm run build:vite），
       # 所以不必单独 build 前端。
       - name: 构建并发布
@@ -109,20 +116,33 @@ jobs:
 
             > 附件里还有两个 `*.app.tar.gz`，那是应用自动更新用的归档，**普通安装不需要它**，下 dmg 就行。
 
-            ## 首次打开会被系统拦一下（安装包未做代码签名）
+            ## 首次打开会被系统拦一下（安装包未购买代码签名证书）
 
-            安装包没有购买代码签名证书，所以系统会先拦一次。这不是文件损坏，按下面步骤放行即可：
+            安装包没有买 Apple / Microsoft 的代码签名证书，所以系统会拦一次。**这不是文件损坏**，按下面步骤放行即可。
 
-            **macOS** —— 提示「无法打开，因为 Apple 无法检查是否包含恶意软件」或「已损坏」时：
+            ### macOS
 
-            1. 打开「访达 → 应用程序」，**右键点击「如期而至」→ 选择「打开」**，再在弹窗里点一次「打开」；
-            2. 如果仍被拦，打开「终端」执行下面这行，然后重新打开：
+            1. **先打开 dmg，把「如期而至」拖进「应用程序」文件夹。**
+               不要在 dmg 窗口里直接双击运行 —— dmg 本身带着系统隔离标记，直接运行必被拦。
+            2. 打开「**终端**」，粘贴下面这行并回车（可能要求输入开机密码）：
 
                ```bash
                xattr -dr com.apple.quarantine "/Applications/如期而至.app"
                ```
 
-            **Windows** —— 出现蓝色「Windows 已保护你的电脑」时：点「**更多信息**」→「**仍要运行**」。
+            3. 之后正常双击就能打开了。
+
+            > **提示「无法验证开发者」**时，也可以不用终端：到「系统设置 → 隐私与安全性」，
+            > 在「安全性」一栏点「仍要打开」即可。
+            >
+            > **提示「已损坏」**时必须用上面第 2 步的终端命令 —— 这个提示绕不过，右键与系统设置都放行不了。
+            > （早期安装包签名不完整会报「已损坏」；若你手上的包仍有此提示，请重新下载最新版本。）
+            >
+            > ⚠️ 新版 macOS（15 及以后）已经取消了「右键 → 打开」的绕过方式，网上很多老教程不再适用，别照抄。
+
+            ### Windows
+
+            出现蓝色「Windows 已保护你的电脑」时：点「**更多信息**」→「**仍要运行**」。
 
             > 只出现一次，之后正常双击即可。
 
@@ -132,3 +152,21 @@ jobs:
             不上传任何服务器。卸载前想留个备份，可在应用「设置 → 数据」里导出。
 
             完整变更见仓库里的 [CHANGELOG.md](https://github.com/chaun1008/duely/blob/main/CHANGELOG.md)。
+
+      # 第二道防线：验证 macOS 产物签名有效。
+      # 为什么必须验：签名无效的包在用户机器上会被判为「已损坏」，而且**无法绕过**
+      # （「无法验证开发者」可以放行，「已损坏」不行）。根因是链接器给 arm64 二进制自动加的
+      # ad-hoc 签名声明了资源封印，但 bundle 里没有 CodeResources → macOS 认为文件被篡改。
+      # 靠 tauri.conf.json 的 bundle.macOS.signingIdentity="-" 让 Tauri 做完整签名来修，
+      # 这一步验证它确实生效 —— 防止哪天配置被误删后又静默发出坏包（2026-10-10 真实事故）。
+      - name: 验证 macOS 签名有效
+        if: matrix.platform == 'macos-latest'
+        run: |
+          APP=$(find src-tauri/target -type d -name '*.app' -path '*bundle/macos*' | head -1)
+          if [ -z "$APP" ]; then echo "::error::找不到 .app 产物"; exit 1; fi
+          echo "检查：$APP"
+          codesign -dvvv "$APP" 2>&1 | grep -E 'Signature=|Sealed Resources'
+          test -f "$APP/Contents/_CodeSignature/CodeResources" || {
+            echo "::error::缺 CodeResources —— 签名不完整，用户侧会报「已损坏」且无法绕过"; exit 1; }
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          echo "✅ 签名有效，CodeResources 已生成"

@@ -57,3 +57,4 @@ __pycache__/
 !.github/workflows/
 !.github/workflows/*.yml
 
+src-tauri/icons/**/.DS_Store

@@ -40,6 +40,9 @@
     "category": "Utility",
     "shortDescription": "Duely（如期而至）- 到期时间提醒助手",
     "longDescription": "如期而至帮你管理会员、保险、合同、证件、账单、订阅等一切会到期的事件，并在到期前按时弹出系统级通知提醒，关掉窗口也不漏接。",
+    "macOS": {
+      "signingIdentity": "-"
+    },
     "windows": {
       "wix": {
         "language": "zh-CN"

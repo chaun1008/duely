@@ -10,10 +10,12 @@
     "dev:vite": "vite",
     "build": "tauri build",
     "build:vite": "vite build",
-    "icon": "tauri icon src-tauri/icon-source.png"
+    "icon": "tauri icon src-tauri/icon-source.png",
+    "check:release": "node check-release.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2",
-    "vite": "^8.3.4"
+    "vite": "^8.3.4",
+    "yaml": "^2.9.1"
   }
 }

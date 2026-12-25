@@ -59,6 +59,12 @@
 
 - 三个 job：macOS arm64 / macOS x64 / Windows x64。**Tauri 不支持交叉编译** ——
   Windows 的 `.msi` / `.exe` 只能在 Windows 上构建，所以出双平台包必须有 CI。
+- ⛔ **改完发布配置必须跑 `npm run check:release`**（脚本 `check-release.mjs`）。
+  它把下面这些「本地看不出来、只有推上去才炸」的坑做成静态检查：三处版本号一致性、
+  YAML 可解析、`args` 有没有接上 matrix、中文应用名有没有配 WiX 语言、附件名模板、
+  写权限、正文里的产物名、前端入口是否 `type="module"`、关键文件是否被 gitignore 吞掉。
+  秒级返回、不跑网络与构建。CI 里也挂了同一步（构建之前），本地忘了跑还有 CI 兜。
+  **新增检查请一起补进脚本**：每加一条都对应一次真实事故，别加无的放矢的检查。
 - Release 正文由流水线统一生成（下载对照表 + 未签名放行说明）；逐版本的详细变更仍写在 `CHANGELOG.md`。
 - 补传安装包：在 Actions 里手动触发该 workflow，`tag` 填要挂载的 tag 名。
 - ⛔ **必须把 matrix 里的 `args` 传进 action**（`args: ${{ matrix.args }}`）。漏了的话 `--target` 完全不生效：
@@ -67,6 +73,15 @@
 - ⛔ **`productName` 是中文时，MSI 必须把 WiX 语言设成 `zh-CN`**（已写入 `tauri.conf.json` 的
   `bundle.windows.wix.language`）。WiX 默认 `en-US` 走 codepage 1252，装不下中文字符 → `light.exe` 失败；
   而 `targets: "all"` 是**先 msi 后 nsis**，msi 一挂就连 NSIS 的 `.exe` 一起中断 → Windows 一个包都出不来。
+- ⛔ **必须配 `bundle.macOS.signingIdentity = "-"`**（已写入 `tauri.conf.json`）。不配的话 Tauri 只留下
+  链接器自动加的 ad-hoc 签名：它声明了资源封印，但 bundle 里没有 `CodeResources` →
+  `codesign --verify` 报 `code has no resources but signature indicates they must be present` →
+  用户在 macOS 上看到**「已损坏」**。**「已损坏」绕不过**（右键与系统设置都放行不了），
+  和可放行的「无法验证开发者」是两回事。配 `"-"` 后 Tauri 做完整 ad-hoc 签名（不需要开发者账号）。
+  流水线里已加「验证 macOS 签名有效」一步兜底。
+- **写 macOS 放行指引别用「右键 → 打开」**：新版 macOS（15+）已取消该绕过方式，老教程一律失效。
+  正确写法：先把 app 从 dmg 拖进「应用程序」（dmg 挂载时带 quarantine，在里面直接运行必被拦）→
+  终端 `xattr -dr com.apple.quarantine "/Applications/如期而至.app"`。
 - **附件名用 `releaseAssetNamePattern: 'Duely_[version]_[arch][setup].[ext]'`**：GitHub 会把附件名里的
   非 ASCII 字符直接抹掉，中文 productName 会变成 `_0.2.1_aarch64.dmg` 这种认不出的名字。
 - ⚠️ **`src/index.html` 里 `app.js` 的 `type="module"` 不许去掉**：`vite build` 只处理 module 脚本，

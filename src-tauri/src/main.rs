@@ -205,12 +205,16 @@ fn test_webhooks(wecom_webhook: String, dingtalk_webhook: String) {
 /// 发一条本地系统通知，用于验证系统通知权限与通道是否正常
 #[tauri::command]
 fn test_notify(app: AppHandle) {
-    let _ = app
+    match app
         .notification()
         .builder()
         .title("如期而至")
         .body("这是一条测试通知，说明系统通知已正常工作。")
-        .show();
+        .show()
+    {
+        Ok(_) => println!("[test_notify] 测试通知已发送"),
+        Err(e) => eprintln!("[test_notify] 测试通知发送失败：{e}"),
+    }
 }
 
 #[tauri::command]
@@ -420,13 +424,19 @@ fn check_due(app_handle: &AppHandle) {
             format!("已过期 {} 天，记得处理（到期日 {}）", -days_left, ev.due_date)
         };
         let title = format!("【{}】{}", ev.category, ev.title);
-        let _ = app_handle
+        // 不再吞掉错误：通知发不出去（未授权 / 未打包程序的通知限制等）至少要能在日志里看到
+        if let Err(e) = app_handle
             .notification()
             .builder()
             // builder 按值消费 title/body，这里 clone，原值还要拼群消息文本
             .title(title.clone())
             .body(body.clone())
-            .show();
+            .show()
+        {
+            eprintln!("[reminder] 系统通知发送失败：{e}");
+        } else {
+            println!("[reminder] 已发送系统通知：{title} / {body}");
+        }
 
         // Webhook 推送延后到释放事件锁之后统一发，避免弱网时抱着锁阻塞 UI 的保存操作
         pushes.push(format!("{title}\n{body}"));
